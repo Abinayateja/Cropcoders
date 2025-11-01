@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Mobile-specific optimizations */
+@layer base {
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+  
+  html {
+    /* Prevent text size adjustment on orientation change */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  
+  body {
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+    /* Prevent pull-to-refresh on mobile */
+    overscroll-behavior: contain;
+    /* Better scrolling on iOS */
+    -webkit-overflow-scrolling: touch;
+  }
+  
+  /* Improve text rendering on mobile */
+  * {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  
+  /* Prevent text selection on UI elements on mobile */
+  button, select {
+    -webkit-user-select: none;
+    user-select: none;
+    /* Improve touch target size */
+    min-height: 44px;
+    min-width: 44px;
+  }
+  
+  /* Better input rendering on iOS */
+  input[type="text"] {
+    -webkit-appearance: none;
+    border-radius: 9999px;
+  }
+  
+  /* Prevent zoom on input focus on iOS */
+  @supports (-webkit-touch-callout: none) {
+    input[type="text"] {
+      font-size: 16px !important;
+    }
+  }
+  
+  /* Allow text selection in input fields */
+  input[type="text"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  
+  /* Ensure buttons are tappable on mobile */
+  button {
+    cursor: pointer;
+    /* Ensure buttons don't get too small on mobile */
+    touch-action: manipulation;
+  }
+  
+  /* Improve scrollbar visibility on mobile webkit */
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  @media (min-width: 640px) {
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+  }
+}
+
+/* Utility classes for safe area insets */
+@layer utilities {
+  .safe-area-inset {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+}
