@@ -6,50 +6,126 @@ const MessageBubble = ({ msg, onReadAloud, isDarkMode, T }) => {
   const isUser = msg.isUser;
   const isError = msg.isError;
 
-  // Format text into bullet points
+  // Enhanced text formatting with ChatGPT-like style
   const formatText = (text) => {
-    // Split by lines and format
-    const lines = text.split('\n').filter(line => line.trim());
+    if (!text) return [{ type: 'paragraph', content: '', key: 'default' }];
+    
+    // Split by lines but preserve empty lines for paragraph spacing
+    const lines = text.split('\n');
     const formatted = [];
     
     lines.forEach((line, index) => {
       const trimmed = line.trim();
       
-      // Check for bold markdown (**text**)
-      if (trimmed.startsWith('**') && trimmed.endsWith('**')) {
+      // Skip empty lines unless they're intentional paragraph breaks
+      if (trimmed.length === 0) {
+        // Add paragraph break only if previous line was not empty
+        if (formatted.length > 0 && formatted[formatted.length - 1].type !== 'break') {
+          formatted.push({
+            type: 'break',
+            content: '',
+            key: `break-${index}`,
+          });
+        }
+        return;
+      }
+      
+      // Process markdown-style bold text (**text** or **text)
+      const boldRegex = /\*\*(.*?)\*\*/g;
+      let hasBold = boldRegex.test(trimmed);
+      boldRegex.lastIndex = 0; // Reset regex
+      
+      // Check for bold heading-style lines (entire line is bold)
+      if (trimmed.startsWith('**') && (trimmed.endsWith('**') || trimmed.includes('**:'))) {
+        const boldContent = trimmed.replace(/\*\*/g, '').replace(/^(\*\*)?(.*?)(\*\*)?:?\s*$/, '$2');
         formatted.push({
           type: 'bold',
-          content: trimmed.replace(/\*\*/g, ''),
+          content: boldContent,
           key: `bold-${index}`,
         });
+        return;
       }
-      // Check for numbered list (1. 2. 3.)
-      else if (/^\d+\.\s/.test(trimmed)) {
+      
+      // Check for numbered list (1. 2. 3. etc.)
+      const numberedMatch = trimmed.match(/^(\d+)\.\s(.+)$/);
+      if (numberedMatch) {
+        const [, number, content] = numberedMatch;
+        // Check if content has inline bold
         formatted.push({
           type: 'numbered',
-          content: trimmed,
+          number: number,
+          content: content,
+          hasBold: hasBold,
           key: `numbered-${index}`,
         });
+        return;
       }
-      // Check for bullet points (• - *)
-      else if (/^[•\-\*]\s/.test(trimmed)) {
+      
+      // Check for bullet points (• - * etc.)
+      const bulletMatch = trimmed.match(/^[•\-\*]\s(.+)$/);
+      if (bulletMatch) {
         formatted.push({
           type: 'bullet',
-          content: trimmed.replace(/^[•\-\*]\s/, ''),
+          content: bulletMatch[1],
+          hasBold: hasBold,
           key: `bullet-${index}`,
         });
+        return;
       }
-      // Regular paragraph
-      else if (trimmed.length > 0) {
-        formatted.push({
-          type: 'paragraph',
-          content: trimmed,
-          key: `para-${index}`,
-        });
-      }
+      
+      // Regular paragraph with potential inline formatting
+      formatted.push({
+        type: 'paragraph',
+        content: trimmed,
+        hasBold: hasBold,
+        key: `para-${index}`,
+      });
     });
 
     return formatted.length > 0 ? formatted : [{ type: 'paragraph', content: text, key: 'default' }];
+  };
+  
+  // Helper function to render text with inline bold formatting
+  const renderTextWithFormatting = (content) => {
+    if (!content) return null;
+    
+    // Split by **bold** markers and render appropriately
+    const parts = [];
+    const regex = /\*\*(.*?)\*\*/g;
+    let lastIndex = 0;
+    let match;
+    
+    while ((match = regex.exec(content)) !== null) {
+      // Add text before bold
+      if (match.index > lastIndex) {
+        parts.push({ type: 'text', content: content.substring(lastIndex, match.index) });
+      }
+      // Add bold text
+      parts.push({ type: 'bold', content: match[1] });
+      lastIndex = regex.lastIndex;
+    }
+    
+    // Add remaining text
+    if (lastIndex < content.length) {
+      parts.push({ type: 'text', content: content.substring(lastIndex) });
+    }
+    
+    // If no bold markers found, return simple text
+    if (parts.length === 0) {
+      parts.push({ type: 'text', content: content });
+    }
+    
+    return (
+      <>
+        {parts.map((part, idx) => 
+          part.type === 'bold' ? (
+            <strong key={idx} className="font-semibold">{part.content}</strong>
+          ) : (
+            <span key={idx}>{part.content}</span>
+          )
+        )}
+      </>
+    );
   };
 
   const formattedContent = formatText(msg.text);
@@ -90,29 +166,32 @@ const MessageBubble = ({ msg, onReadAloud, isDarkMode, T }) => {
           </div>
         )}
 
-        {/* Message Content */}
-        <div className={`space-y-2 text-[15px] sm:text-base leading-relaxed ${
+        {/* Message Content - ChatGPT-like formatting */}
+        <div className={`text-[15px] sm:text-base leading-relaxed ${
           isError ? 'font-semibold' : 'font-normal'
         }`}>
           {formattedContent.map((item) => (
             <div key={item.key} className="break-words">
               {item.type === 'bold' && (
-                <p className="font-bold text-lg sm:text-xl mb-3">{item.content}</p>
+                <p className="font-semibold text-base sm:text-lg mb-3 mt-2 first:mt-0">{item.content}</p>
               )}
               {item.type === 'numbered' && (
-                <div className="flex items-start mb-2 pl-4 relative">
-                  <span className="absolute left-0 top-0.5 w-2 h-2 rounded-full bg-current opacity-60"></span>
-                  <span>{item.content}</span>
+                <div className="flex items-start mb-2.5 pl-5 relative">
+                  <span className="absolute left-1 top-1 text-sm font-medium opacity-80">{item.number}.</span>
+                  <span className="ml-2 leading-7">{renderTextWithFormatting(item.content)}</span>
                 </div>
               )}
               {item.type === 'bullet' && (
-                <div className="flex items-start mb-2">
-                  <span className="mr-2 text-green-400">•</span>
-                  <span>{item.content}</span>
+                <div className="flex items-start mb-2.5">
+                  <span className={`mr-2.5 mt-1 text-lg ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>•</span>
+                  <span className="leading-7 flex-1">{renderTextWithFormatting(item.content)}</span>
                 </div>
               )}
               {item.type === 'paragraph' && (
-                <p className="mb-2 leading-7">{item.content}</p>
+                <p className="mb-3 leading-7 last:mb-0">{renderTextWithFormatting(item.content)}</p>
+              )}
+              {item.type === 'break' && (
+                <div className="h-3"></div>
               )}
             </div>
           ))}

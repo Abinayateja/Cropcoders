@@ -8,7 +8,6 @@ import FieldDataOverlay from './components/FieldDataOverlay';
 import DynamicGeoResponse from './components/DynamicGeoResponse';
 import SeedToGrowInput from './components/SeedToGrowInput';
 import SeedSproutingLoader from './components/SeedSproutingLoader';
-import OnboardingPage from './components/OnboardingPage';
 import { CircularProgress, MiniLineGraph, DataCard } from './components/DataVisualization';
 import { RippleButton, SoilButton } from './components/ButtonEffects';
 
@@ -107,8 +106,8 @@ const TRANSLATIONS = {
     diagnosing: 'फसल की छवि का निदान हो रहा है...',
     diagnosisTitle: 'फसल निदान',
     voiceIcon: 'जोर से पढ़ें',
-    audioError: 'ऑडियो उत्पन्न नहीं किया जा सका। पाठ बहुत लंबा है या सेवा अनुपलब्ध है।',
-  },
+    audioError: 'ऑडियो उत्पन्न नहीं किया जा सका। पाठ बहुत लंबा है या सेवा अनुपलब्ध है।',
+  },
   Malayalam: {
     title: 'ഡിജിറ്റൽ കൃഷി ഓഫിസർ',
     welcome: 'നമസ്കാരം കർഷക സഹോദരാ! ഞാൻ നിങ്ങളുടെ ഡിജിറ്റൽ കൃഷി ഓഫിസറാണ്. വിളകൾ, കാലാവസ്ഥ, സർക്കാർ പദ്ധതികൾ (കൃഷി യോജന) എന്നിവയിൽ ഞാൻ നിങ്ങൾക്ക് റിയൽ-ടൈം ഉപദേശം നൽകാം. ഇന്ന് നിങ്ങളുടെ കാർഷികത്തിൽ എങ്ങനെ സഹായിക്കാനാകും?',
@@ -259,7 +258,6 @@ const App = () => {
   const [cameraStream, setCameraStream] = useState(null);
   const [languageLocked, setLanguageLocked] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const [showOnboarding, setShowOnboarding] = useState(true);
   const [geoResponse, setGeoResponse] = useState(null); // For dynamic geo-response animation
   const chatContainerRef = useRef(null);
   
@@ -367,20 +365,17 @@ const App = () => {
       setIsInitialLoading(false);
     }, 3500); // Match seed sprouting animation duration (3.5 seconds)
     return () => clearTimeout(timer);
-  }, []);
-
-  // --- Initialization: Set Initial Message based on Language ---
-  useEffect(() => {
-    // Only set initial message if onboarding is complete
-    if (!showOnboarding) {
-      setMessages([{
-        id: Date.now(),
-        text: T.welcome,
-        isUser: false,
-        timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-      }]);
-    }
-  }, [language, T.welcome, showOnboarding]); // Reset welcome message when language changes or onboarding completes
+  }, []);
+  
+  // --- Initialization: Set Initial Message based on Language ---
+  useEffect(() => {
+    setMessages([{
+      id: Date.now(),
+      text: T.welcome,
+      isUser: false,
+      timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    }]);
+  }, [language, T.welcome]); // Reset welcome message when language changes
 
   // --- Firebase Initialization and Auth (MANDATORY for Canvas) ---
   useEffect(() => {
@@ -414,6 +409,10 @@ const App = () => {
     }
   }, []);
 
+  // Track if text was manually edited to prevent voice input from overwriting manual edits
+  const isManuallyEditedRef = useRef(false);
+  const voiceInputStartRef = useRef('');
+
   // --- Voice Recognition Setup (Improved UX) ---
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -422,6 +421,7 @@ const App = () => {
       recognition.current = new SpeechRecognition();
       recognition.current.continuous = false; // Capture a single utterance
       recognition.current.interimResults = true; // Use interim results to provide feedback
+      // Always use the current selected language for recognition
       recognition.current.lang = getLanguageCode(language); 
       
       // Crucial: Give the farmer time to finish speaking. The default timeout is often too fast.
@@ -442,22 +442,38 @@ const App = () => {
           }
         }
 
-        // Update input with interim results for real-time feedback
+        // Only update if user hasn't manually edited the text
+        // If manually edited, append new voice input instead of replacing
         const combinedTranscript = finalTranscript || interimTranscript;
         if (combinedTranscript) {
-          setInput(combinedTranscript.trim());
+          if (isManuallyEditedRef.current) {
+            // User has manually edited, so append the new voice input
+            setInput(prev => {
+              // Only append if the previous input doesn't already contain this transcript
+              if (!prev.includes(combinedTranscript.trim())) {
+                return prev + ' ' + combinedTranscript.trim();
+              }
+              return prev;
+            });
+          } else {
+            // No manual edits, safe to replace
+            setInput(combinedTranscript.trim());
+          }
         }
 
         // If we have final results, stop recording but DON'T auto-send
         // Let user review and manually send
         if (finalTranscript) {
           setIsRecording(false);
+          // Reset manual edit flag after voice input completes
+          isManuallyEditedRef.current = false;
         }
       };
 
       recognition.current.onerror = (event) => {
         console.error('Speech recognition error', event);
         setIsRecording(false);
+        isManuallyEditedRef.current = false;
         // Show user-friendly error message
         if (event.error === 'no-speech') {
           alert('No speech detected. Please try again.');
@@ -471,6 +487,7 @@ const App = () => {
       // Ensures the state is reset even on natural ending (like silence timeout)
       recognition.current.onend = () => {
         setIsRecording(false);
+        isManuallyEditedRef.current = false;
         // Only auto-restart if we were actually recording
         if (recognition.current && recognition.current.continuous) {
           try {
@@ -493,18 +510,29 @@ const App = () => {
         // Stop recording manually
         recognition.current.stop();
         setIsRecording(false);
+        isManuallyEditedRef.current = false;
     } else {
         try {
-            setInput(''); // Clear input before starting
-            // Use locked language or detected language, fallback to selected language
-            const langToUse = languageLocked ? language : (detectedLanguage || language);
+            // Save the current input state before starting voice input
+            voiceInputStartRef.current = input;
+            // Reset manual edit flag when starting new voice input
+            isManuallyEditedRef.current = false;
+            // Clear input only if it's empty or if user wants fresh start
+            // This allows voice input to start clean but also allows appending to existing text
+            if (!input.trim()) {
+              setInput(''); // Clear only if empty
+            }
+            // Use the currently selected language (not detected) for voice recognition
+            // This ensures Telugu works when Telugu is selected
+            const langToUse = language; // Always use selected language for voice input
             recognition.current.lang = getLanguageCode(langToUse);
             recognition.current.start();
             setIsRecording(true);
-            console.log('Voice recognition started with language:', langToUse);
+            console.log('Voice recognition started with language:', langToUse, 'Code:', getLanguageCode(langToUse));
         } catch (e) {
             console.error("Error starting recognition:", e);
             setIsRecording(false);
+            isManuallyEditedRef.current = false;
             if (e.name === 'InvalidStateError') {
                 alert('Voice recognition is already active. Please wait.');
             } else {
@@ -957,12 +985,12 @@ CONTEXT:
     handleSendRef.current = handleSend;
   }, [handleSend]);
 
-  const handleKeyPress = (e) => {
+  const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
-    }
-  };
+      handleSend();
+    }
+  };
   
   // --- Theming Variables ---
   const theme = {
@@ -985,7 +1013,7 @@ CONTEXT:
   };
 
 
-  const weatherCards = [
+  const weatherCards = [
     { 
       icon: <Compass className={`w-5 h-5 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />, 
       label: `${weather.latitude}°N`, 
@@ -1019,33 +1047,7 @@ CONTEXT:
     return <SeedSproutingLoader isDarkMode={isDarkMode} />;
   }
 
-  // Show onboarding page after initial loading
-  if (showOnboarding) {
-    return (
-      <OnboardingPage
-        language={language}
-        onLanguageChange={(lang) => {
-          setLanguage(lang);
-          setLanguageLocked(true);
-          setDetectedLanguage(lang);
-        }}
-        translations={TRANSLATIONS}
-        onContinue={() => {
-          setShowOnboarding(false);
-          // Set initial welcome message after onboarding
-          setMessages([{
-            id: Date.now(),
-            text: T.welcome,
-            isUser: false,
-            timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-          }]);
-        }}
-        isDarkMode={isDarkMode}
-      />
-    );
-  }
-
-  return (
+              return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900' : 'bg-gradient-to-br from-amber-50 via-emerald-50 to-cyan-50'} ${isDarkMode ? 'text-gray-100' : 'text-gray-900'} flex items-center justify-center p-0 sm:p-4 font-sans safe-area-inset relative overflow-hidden`}>
       {/* Field Data Overlay - The main visual metaphor */}
       <FieldDataOverlay 
@@ -1096,7 +1098,7 @@ CONTEXT:
                 setLanguage(lang);
                 setLanguageLocked(true);
                 setDetectedLanguage(lang);
-              }}
+                }}
               translations={TRANSLATIONS}
               languageLocked={languageLocked}
               onToggleLock={() => setLanguageLocked(!languageLocked)}
@@ -1292,14 +1294,30 @@ CONTEXT:
             className="hidden"
             onChange={handleImageSelect}
           />
-          
+
           {/* Seed-to-Grow Input Component */}
           <SeedToGrowInput
             value={base64Image ? T.diagnosisTitle : input}
-            onChange={(e) => {
+            onChange={(e) => { 
               if (!base64Image) {
+                const newValue = e.target.value;
+                
+                // If user is typing/editing (any change to input), mark as manual edit
+                // This allows backspace to work freely
+                if (!isRecording) {
+                  // Not recording - any change is manual
+                  isManuallyEditedRef.current = true;
+                } else {
+                  // Recording - check if change matches voice input pattern
+                  // If user typed something different or deleted text, it's manual
+                  if (newValue.length < input.length || 
+                      (newValue !== input && !input.includes(newValue) && !newValue.includes(input))) {
+                    isManuallyEditedRef.current = true;
+                  }
+                }
+                
                 requestAnimationFrame(() => {
-                  setInput(e.target.value);
+                  setInput(newValue);
                 });
               }
             }}
@@ -1327,8 +1345,8 @@ CONTEXT:
             {T.footer(userId || 'Authenticating...', appId)}
         </div>
       </motion.div>
-    </div>
-  );
+    </div>
+  );
 };
 
 export default App;
