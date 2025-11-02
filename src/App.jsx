@@ -1,5 +1,16 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Compass, Thermometer, Droplet, Wind, Send, Mic, Loader2, Leaf, Sun, Moon, Image, Volume2, Camera, X } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { motion } from 'framer-motion';
+import { Compass, Thermometer, Droplet, Wind, Image, Camera, X, Leaf, TrendingUp } from 'lucide-react';
+import Header from './components/Header';
+import ChatContainer from './components/ChatContainer';
+import LanguageSelector from './components/LanguageSelector';
+import FieldDataOverlay from './components/FieldDataOverlay';
+import DynamicGeoResponse from './components/DynamicGeoResponse';
+import SeedToGrowInput from './components/SeedToGrowInput';
+import SeedSproutingLoader from './components/SeedSproutingLoader';
+import OnboardingPage from './components/OnboardingPage';
+import { CircularProgress, MiniLineGraph, DataCard } from './components/DataVisualization';
+import { RippleButton, SoilButton } from './components/ButtonEffects';
 
 // --- Firebase Imports (Required for Canvas Environment) ---
 import { initializeApp } from 'firebase/app';
@@ -96,14 +107,38 @@ const TRANSLATIONS = {
     diagnosing: 'फसल की छवि का निदान हो रहा है...',
     diagnosisTitle: 'फसल निदान',
     voiceIcon: 'जोर से पढ़ें',
-    audioError: 'ऑडियो उत्पन्न नहीं किया जा सका। पाठ बहुत लंबा है या सेवा अनुपलब्ध है।',
-  },
+    audioError: 'ऑडियो उत्पन्न नहीं किया जा सका। पाठ बहुत लंबा है या सेवा अनुपलब्ध है।',
+  },
+  Malayalam: {
+    title: 'ഡിജിറ്റൽ കൃഷി ഓഫിസർ',
+    welcome: 'നമസ്കാരം കർഷക സഹോദരാ! ഞാൻ നിങ്ങളുടെ ഡിജിറ്റൽ കൃഷി ഓഫിസറാണ്. വിളകൾ, കാലാവസ്ഥ, സർക്കാർ പദ്ധതികൾ (കൃഷി യോജന) എന്നിവയിൽ ഞാൻ നിങ്ങൾക്ക് റിയൽ-ടൈം ഉപദേശം നൽകാം. ഇന്ന് നിങ്ങളുടെ കാർഷികത്തിൽ എങ്ങനെ സഹായിക്കാനാകും?',
+    placeholder: 'വിളകൾ, മണ്ണ് ആരോഗ്യം, പദ്ധതികളെക്കുറിച്ച് ചോദിക്കുക, അല്ലെങ്കിൽ ഒരു ചിത്രം അപ്‌ലോഡ് ചെയ്യുക...',
+    language: 'ഭാഷ',
+    askButton: 'അയയ്ക്കുക',
+    micButton: 'വോയ്‌സ് ഇൻപുട്ട്',
+    clearButton: 'ചാറ്റ് മായ്‌ക്കുക',
+    typing: 'കൃഷി ഓഫിസർ ടൈപ്പ് ചെയ്യുന്നു',
+    latitude: 'അക്ഷാംശം',
+    fieldStatus: 'ഫീൽഡ് സ്ഥിതി',
+    humidity: 'ഈർപ്പം',
+    temp: 'താപനില',
+    location: 'സ്ഥലം',
+    error: 'ആന്തരിക ആശയവിനിമയ പിശക് സംഭവിച്ചു. AI സിസ്റ്റം താൽക്കാലികമായി ലഭ്യമല്ലാത്തതാകാം.',
+    footer: (userId, appId) => `യൂസർ ID: ${userId} | ആപ്പ് ID: ${appId}`,
+    recording: 'റെക്കോർഡിംഗ്... ഇപ്പോൾ സംസാരിക്കുക',
+    recordingError: 'ക്ഷമിക്കുക, നിങ്ങളുടെ ബ്രൗസർ വോയ്‌സ് ഇൻപുട്ട് പിന്തുണയ്ക്കുന്നില്ല.',
+    diagnosing: 'വിള ചിത്രം വിശ്ലേഷിക്കുന്നു...',
+    diagnosisTitle: 'വിള നിർണ്ണയം',
+    voiceIcon: 'ഉച്ചത്തിൽ വായിക്കുക',
+    audioError: 'ഓഡിയോ സൃഷ്ടിക്കാനായില്ല. വാചകം വളരെ നീണ്ടതാണ് അല്ലെങ്കിൽ സേവനം ലഭ്യമല്ല.',
+  },
 };
 
 const getLanguageCode = (lang) => {
   switch (lang) {
     case 'Telugu': return 'te-IN';
     case 'Hindi': return 'hi-IN';
+    case 'Malayalam': return 'ml-IN';
     case 'English':
     default: return 'en-US';
   }
@@ -117,9 +152,12 @@ const detectLanguage = (text) => {
   const teluguRegex = /[\u0C00-\u0C7F]/;
   // Hindi/Devanagari script range: 0900-097F
   const hindiRegex = /[\u0900-\u097F]/;
+  // Malayalam script range: 0D00-0D7F
+  const malayalamRegex = /[\u0D00-\u0D7F]/;
   
   if (teluguRegex.test(text)) return 'Telugu';
   if (hindiRegex.test(text)) return 'Hindi';
+  if (malayalamRegex.test(text)) return 'Malayalam';
   return 'English';
 };
 
@@ -202,10 +240,12 @@ const playAudio = (audioUrl, onFinish) => {
 // --- MAIN APP COMPONENT ---
 
 const App = () => {
+  console.log('App component rendering...'); // Debug log
   const [language, setLanguage] = useState('English');
-  const [detectedLanguage, setDetectedLanguage] = useState('English'); // Auto-detected language
+  const [detectedLanguage, setDetectedLanguage] = useState('English');
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
+  const inputRef = useRef(null);
   const [weather, setWeather] = useState(MOCK_WEATHER_DATA);
   const [time, setTime] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -217,7 +257,11 @@ const App = () => {
   const [imagePreviewUrl, setImagePreviewUrl] = useState(null);
   const [showCamera, setShowCamera] = useState(false);
   const [cameraStream, setCameraStream] = useState(null);
-  const [languageLocked, setLanguageLocked] = useState(false); // Language lock system
+  const [languageLocked, setLanguageLocked] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [geoResponse, setGeoResponse] = useState(null); // For dynamic geo-response animation
+  const chatContainerRef = useRef(null);
   
   // Farmer Profile State with Location
   const [farmerProfile, setFarmerProfile] = useState({
@@ -239,8 +283,8 @@ const App = () => {
   const canvasRef = useRef(null);
   const handleSendRef = useRef(null); // Ref to hold handleSend function
 
-  // Get current translations based on selected language
-  const T = TRANSLATIONS[language] || TRANSLATIONS.English;
+  // Get current translations based on selected language - memoized to prevent re-renders
+  const T = useMemo(() => TRANSLATIONS[language] || TRANSLATIONS.English, [language]);
 
   // --- Real-Time Location Detection ---
   useEffect(() => {
@@ -317,15 +361,26 @@ const App = () => {
     return () => clearInterval(timer);
   }, []);
   
-  // --- Initialization: Set Initial Message based on Language ---
-  useEffect(() => {
-    setMessages([{
-      id: Date.now(),
-      text: T.welcome,
-      isUser: false,
-      timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-    }]);
-  }, [language, T.welcome]); // Reset welcome message when language changes
+  // --- Initial Loading: Hide seed sprouting animation after completion ---
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 3500); // Match seed sprouting animation duration (3.5 seconds)
+    return () => clearTimeout(timer);
+  }, []);
+
+  // --- Initialization: Set Initial Message based on Language ---
+  useEffect(() => {
+    // Only set initial message if onboarding is complete
+    if (!showOnboarding) {
+      setMessages([{
+        id: Date.now(),
+        text: T.welcome,
+        isUser: false,
+        timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      }]);
+    }
+  }, [language, T.welcome, showOnboarding]); // Reset welcome message when language changes or onboarding completes
 
   // --- Firebase Initialization and Auth (MANDATORY for Canvas) ---
   useEffect(() => {
@@ -388,22 +443,15 @@ const App = () => {
         }
 
         // Update input with interim results for real-time feedback
-        if (interimTranscript) {
-          setInput(interimTranscript);
+        const combinedTranscript = finalTranscript || interimTranscript;
+        if (combinedTranscript) {
+          setInput(combinedTranscript.trim());
         }
 
-        // If we have final results, set it and optionally auto-send
+        // If we have final results, stop recording but DON'T auto-send
+        // Let user review and manually send
         if (finalTranscript) {
-          const fullTranscript = finalTranscript || interimTranscript;
-          setInput(fullTranscript);
           setIsRecording(false);
-          
-          // Auto-send after a short delay using the ref
-          setTimeout(() => {
-            if (handleSendRef.current) {
-              handleSendRef.current(fullTranscript);
-            }
-          }, 300);
         }
       };
 
@@ -514,32 +562,37 @@ const App = () => {
     setImagePreviewUrl(null);
 
     const lang = languageLocked ? language : (detectedLanguage || language);
-    const prompt = `Analyze this crop/plant image and identify any disease, pest, or nutrient deficiency. Provide SHORT, structured advice with emojis and numbered steps. Respond in ${lang}.`;
+    const prompt = `Analyze this crop/plant image and identify any disease, pest, or nutrient deficiency. Provide clear, structured advice with numbered steps. Respond in ${lang}.`;
 
     const systemPrompt = `You are an expert Agricultural Diagnostic AI Assistant (Digital Krishi Officer).
 
 CRITICAL FORMATTING RULES:
-1. Keep response SHORT - maximum 120 words
-2. Use emojis: 🌾 🐛 🌱 💧 📊 ✅
+1. Keep response concise - maximum 150 words
+2. Use minimal emojis - only when they add meaningful context
 3. First identify the issue/problem clearly (disease, pest, deficiency, etc.)
 4. Identify the plant/crop species if possible
-5. Structure with bullet points and numbered steps (1. 2. 3.)
+5. Structure with clear paragraphs and numbered steps (1. 2. 3.)
 6. Provide quick, actionable solutions
 7. Give region-specific advice when relevant
-8. Use simple language farmers can understand
+8. Use simple, clear language farmers can understand
 9. ALWAYS respond in ${lang} language (CRITICAL: stay consistent)
+10. Format with proper line breaks and spacing for readability
 
 RESPONSE FORMAT:
-🌾 Plant: [species name if identified]
-🐛 Issue: [problem/disease/deficiency]
-💡 Quick Fix:
+**Plant:** [species name if identified]
+
+**Issue:** [problem/disease/deficiency]
+
+**Recommended Actions:**
 1. [Action 1]
 2. [Action 2]
 3. [Action 3]
-💚 Prevention: [tip]
-📊 Note: [optional regional advice]
 
-Total: 100-120 words only`;
+**Prevention:** [tip]
+
+**Note:** [optional regional advice]
+
+Total: 100-150 words only`;
 
     const payload = {
         contents: [
@@ -683,29 +736,31 @@ Total: 100-120 words only`;
     const systemPrompt = `You are a Digital Krishi Officer - an expert agricultural AI assistant helping farmers across India.
 
 CRITICAL FORMATTING RULES:
-1. Keep responses SHORT and BRIEF - maximum 150 words
-2. Use bullet points with emojis: • 🌱 • 💧 • 🐛 • 🌾 • 📊
-3. Always address the issue/problem first, then quick solutions
-4. Use numbered format (1. 2. 3.) for steps
-5. Add relevant emojis for visual appeal (🌱🌧️🐛🌾💚)
+1. Keep responses SHORT with bullet points - maximum 120 words
+2. Format responses as numbered points (1. 2. 3.) or bullet points (•)
+3. Each response should have 3-5 key points maximum
+4. NO long paragraphs - use short, actionable statements
+5. Use this format:
+   **Issue:** [brief problem description]
+   1. [Solution point 1 - one concise sentence]
+   2. [Solution point 2 - one concise sentence]
+   3. [Solution point 3 - one concise sentence]
+   **Prevention:** [one tip]
 6. Be precise and actionable - tell farmers exactly what to do
 7. Provide region-specific advice when possible
-8. Keep language simple - farmers prefer quick, readable points
+8. Keep language simple and clear - farmer-friendly
 9. ALWAYS respond in ${lang} language (CRITICAL: stay consistent)
-10. Format example:
-    🌾 Issue: [problem name]
-    💡 Quick Fix:
-    1. [Action 1]
-    2. [Action 2]
-    3. [Action 3]
-    💚 Prevention: [tip]
+10. NO emojis - keep it professional and clean
+11. If location/sector is mentioned (e.g., "Sector A3"), emphasize the location in your response
 
-RESPONSE STYLE:
-- Brief acknowledgment (1 sentence)
-- Issue/problem (with emoji)
-- Quick numbered solutions (3-5 points max)
-- Prevention tip (optional)
-- Total: 100-150 words only
+RESPONSE FORMAT:
+**Issue:** [one line problem identification]
+1. [Action item 1 - maximum one sentence]
+2. [Action item 2 - maximum one sentence]
+3. [Action item 3 - maximum one sentence]
+**Prevention:** [one preventive tip]
+
+Keep total under 120 words. Be extremely concise!
 
 CONTEXT: 
 - Location: ${farmerProfile.village || farmerProfile.region || 'India'}
@@ -818,6 +873,26 @@ CONTEXT:
       setDetectedLanguage(userLang);
     }
 
+    // Check if message contains location/sector reference for geo-response
+    const locationMatch = textToSend.match(/(?:sector|field|location)\s*([A-Z]?\d+)/i);
+    let currentGeoResponse = null;
+    if (locationMatch) {
+      const sector = locationMatch[1];
+      const col = parseInt(sector.replace(/[A-Z]/g, '')) - 1 || 0;
+      const row = sector.charCodeAt(0) - 65 || 0;
+      const geoPoint = {
+        x: 20 + (col % 8) * 10,
+        y: 15 + (row % 6) * 12,
+      };
+      
+      currentGeoResponse = {
+        fromPosition: { x: 50, y: 90 },
+        toPosition: geoPoint,
+        data: { location: `Sector ${sector}`, value: '--', label: 'Analyzing...' },
+      };
+      setGeoResponse(currentGeoResponse);
+    }
+
     const userMessage = {
       id: Date.now(),
       text: textToSend,
@@ -836,6 +911,21 @@ CONTEXT:
 
         if (candidate && candidate.content?.parts?.[0]?.text) {
             aiText = candidate.content.parts[0].text;
+        }
+
+        // Update geo-response with actual data if available
+        if (currentGeoResponse) {
+          const dataMatch = aiText.match(/(\d+(?:\.\d+)?)\s*(?:%|°C|mm|kg)/);
+          if (dataMatch) {
+            setGeoResponse({
+              ...currentGeoResponse,
+              data: {
+                location: `Sector ${locationMatch[1]}`,
+                value: dataMatch[0],
+                label: 'Current Reading',
+              },
+            });
+          }
         }
 
         const aiResponse = {
@@ -860,18 +950,19 @@ CONTEXT:
     } finally {
         setIsLoading(false);
     }
-  }, [input, isLoading, isDiagnosing, languageLocked, language, detectedLanguage, T.error]);
+  }, [input, isLoading, isDiagnosing, languageLocked, language, detectedLanguage, T.error, geoResponse]);
 
   // Update ref whenever handleSend changes
   useEffect(() => {
     handleSendRef.current = handleSend;
   }, [handleSend]);
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') {
-      handleSend();
-    }
-  };
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
   
   // --- Theming Variables ---
   const theme = {
@@ -894,192 +985,180 @@ CONTEXT:
   };
 
 
-  const weatherCards = [
-    { icon: <Compass className="w-5 h-5 text-green-300" />, label: `${weather.latitude}°N`, value: T.latitude },
-    { icon: <Leaf className="w-5 h-5 text-green-300" />, label: weather.condition, value: T.fieldStatus },
-    { icon: <Droplet className="w-5 h-5 text-green-300" />, label: weather.humidity, value: T.humidity },
-    { icon: <Thermometer className="w-5 h-5 text-green-300" />, label: weather.temperature, value: T.temp },
-  ];
+  const weatherCards = [
+    { 
+      icon: <Compass className={`w-5 h-5 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />, 
+      label: `${weather.latitude}°N`, 
+      value: T.latitude,
+      data: { type: 'location' }
+    },
+    { 
+      icon: <Leaf className={`w-5 h-5 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />, 
+      label: weather.condition, 
+      value: T.fieldStatus,
+      data: { type: 'condition' }
+    },
+    { 
+      icon: <Droplet className={`w-5 h-5 ${isDarkMode ? 'text-cyan-400' : 'text-cyan-600'}`} />, 
+      label: weather.humidity, 
+      value: T.humidity,
+      data: { type: 'humidity', percentage: parseInt(weather.humidity) || 65 }
+    },
+    { 
+      icon: <Thermometer className={`w-5 h-5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />, 
+      label: weather.temperature, 
+      value: T.temp,
+      data: { type: 'temperature', value: parseInt(weather.temperature) || 28 }
+    },
+  ];
 
-  // Component for an individual chat bubble
-  const ChatBubble = ({ msg }) => {
-    const bubbleClass = msg.isUser
-      ? 'bg-green-600 text-white rounded-br-sm shadow-green-900/50'
-      : msg.isError
-      ? `${theme.errorBg} ${theme.errorText} rounded-tl-sm shadow-red-900/50`
-      : isDarkMode 
-      ? 'bg-gray-700 text-gray-100 rounded-tl-sm shadow-gray-900/50'
-      : 'bg-gray-100 text-gray-800 rounded-tl-sm shadow-gray-400/50';
 
-    const timestampClass = msg.isUser
-      ? 'text-green-200'
-      : isDarkMode
-      ? 'text-gray-400'
-      : 'text-gray-500';
 
+  // Show initial loading screen
+  if (isInitialLoading) {
+    return <SeedSproutingLoader isDarkMode={isDarkMode} />;
+  }
+
+  // Show onboarding page after initial loading
+  if (showOnboarding) {
     return (
-      <div
-        className={`flex ${msg.isUser ? 'justify-end' : 'justify-start'} animate-fadeIn w-full`}
-      >
-        <div
-          className={`max-w-[85%] sm:max-w-[70%] p-2.5 sm:p-3 rounded-xl shadow-lg transition-all duration-300 text-sm sm:text-base font-medium ${bubbleClass}`}
-        >
-            {/* Display Image Preview if it's a diagnosis message */}
-            {msg.image && (
-              <div className="mb-3">
-                <p className="text-sm font-semibold opacity-90 mb-2">{T.diagnosisTitle}:</p>
-                <img src={msg.image} alt="Crop to be diagnosed" className="w-full max-h-48 object-cover rounded-lg shadow-md border border-white/20"/>
-              </div>
-            )}
-
-          <div className={`break-words ${msg.isError ? 'font-bold' : ''} whitespace-pre-line`}>
-            {msg.text.split('\n').map((line, idx) => {
-              // Check if line starts with a number (numbered list)
-              const isNumbered = /^\d+\.\s/.test(line.trim());
-              return (
-                <div 
-                  key={idx} 
-                  className={isNumbered ? 'ml-2 my-1' : line.trim() ? 'my-1' : 'h-2'}
-                >
-                  {line}
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex justify-between items-center mt-1">
-            <span className={`text-xs block opacity-70 ${timestampClass}`}>
-              {msg.timestamp}
-            </span>
-            {!msg.isUser && !msg.isError && (
-              <button
-                title={T.voiceIcon}
-                onClick={() => handleReadAloud(msg.text, msg.id)}
-                className={`p-1 sm:p-1.5 ml-2 rounded-full transition duration-150 active:scale-95 ${msg.isPlayingAudio ? 'bg-red-500 text-white' : 'bg-green-500/50 text-white hover:bg-green-500'}`}
-              >
-                {msg.isPlayingAudio ? <Loader2 className="w-3 h-3 sm:w-4 sm:h-4 animate-spin" /> : <Volume2 className="w-3 h-3 sm:w-4 sm:h-4" />}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  // Component for the Typing Indicator
-  const TypingIndicator = ({ isDiagnosing }) => (
-    <div className="flex justify-start animate-fadeIn">
-      <div className={`flex items-center space-x-1 p-3 rounded-xl rounded-tl-sm shadow-lg ${isDarkMode ? 'bg-gray-700 text-gray-100' : 'bg-gray-200 text-gray-800'}`}>
-        <span className="text-sm font-medium text-green-400">
-          {isDiagnosing ? T.diagnosing : T.typing}
-        </span>
-        <div className="flex space-x-0.5 ml-2">
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce-dot" style={{ animationDelay: '0s' }}></div>
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce-dot" style={{ animationDelay: '0.1s' }}></div>
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce-dot" style={{ animationDelay: '0.2s' }}></div>
-        </div>
-      </div>
-    </div>
-  );
-
+      <OnboardingPage
+        language={language}
+        onLanguageChange={(lang) => {
+          setLanguage(lang);
+          setLanguageLocked(true);
+          setDetectedLanguage(lang);
+        }}
+        translations={TRANSLATIONS}
+        onContinue={() => {
+          setShowOnboarding(false);
+          // Set initial welcome message after onboarding
+          setMessages([{
+            id: Date.now(),
+            text: T.welcome,
+            isUser: false,
+            timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+          }]);
+        }}
+        isDarkMode={isDarkMode}
+      />
+    );
+  }
 
   return (
-    <div className={`min-h-screen ${theme.bg} ${isDarkMode ? 'text-gray-100' : 'text-gray-900'} flex items-center justify-center p-0 sm:p-4 font-sans safe-area-inset`}>
+    <div className={`min-h-screen ${isDarkMode ? 'bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900' : 'bg-gradient-to-br from-amber-50 via-emerald-50 to-cyan-50'} ${isDarkMode ? 'text-gray-100' : 'text-gray-900'} flex items-center justify-center p-0 sm:p-4 font-sans safe-area-inset relative overflow-hidden`}>
+      {/* Field Data Overlay - The main visual metaphor */}
+      <FieldDataOverlay 
+        isDarkMode={isDarkMode}
+        activeGeoPoint={geoResponse?.toPosition}
+      />
+      
+      {/* Dynamic Geo-Response Animation */}
+      {geoResponse && (
+        <DynamicGeoResponse
+          fromPosition={geoResponse.fromPosition}
+          toPosition={geoResponse.toPosition}
+          data={geoResponse.data}
+          onComplete={() => setGeoResponse(null)}
+          isDarkMode={isDarkMode}
+        />
+      )}
       
       {/* --- Main App Container (Glassmorphism) --- */}
-      <div 
-        className="w-full max-w-4xl rounded-none sm:rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col h-screen sm:h-[90vh] max-h-screen overflow-hidden border-0 sm:border border-green-700/50 transition-all duration-500"
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.5 }}
+        className="relative z-10 w-full max-w-5xl rounded-none sm:rounded-3xl shadow-2xl flex flex-col h-screen sm:h-[92vh] max-h-screen overflow-hidden border-0 sm:border transition-all duration-500"
         style={{
-          backdropFilter: 'blur(10px) saturate(180%)',
-          backgroundColor: theme.chatContainer,
-          WebkitBackdropFilter: 'blur(10px) saturate(180%)',
+          backdropFilter: 'blur(20px) saturate(180%)',
+          backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.95)',
+          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+          borderColor: isDarkMode ? 'rgba(16, 185, 129, 0.4)' : 'rgba(16, 185, 129, 0.3)',
+          boxShadow: isDarkMode 
+            ? '0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(16, 185, 129, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1)' 
+            : '0 25px 50px -12px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(16, 185, 129, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
         }}
       >
-
-        {/* --- Header (Title, Language, Theme Toggle) --- */}
-        <div className={`${theme.headerBg} p-3 sm:p-5 rounded-none sm:rounded-t-2xl sm:rounded-t-3xl flex justify-between items-center shadow-xl transition-all duration-500 flex-shrink-0`}>
-          <div className="flex items-center space-x-1.5 sm:space-x-3 flex-1 min-w-0">
-            <Leaf className="w-5 h-5 sm:w-8 sm:h-8 text-white animate-spin-slow flex-shrink-0" />
-            <h1 className={`text-base sm:text-2xl font-extrabold ${theme.headerText} tracking-wide leading-tight truncate ${language !== 'English' ? 'sm:text-3xl' : ''}`}>
-              {T.title}
-            </h1>
-          </div>
-          <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
-            <button
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              className="p-1.5 sm:p-2 rounded-full text-white bg-green-600/70 hover:bg-green-500/80 transition duration-200 active:scale-95"
-              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {isDarkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
-            </button>
-            <div className="flex items-center gap-1">
-              <select
-                className="bg-green-600/70 text-white text-xs sm:text-base px-2 py-1.5 sm:p-2 rounded-lg sm:rounded-xl cursor-pointer transition duration-200 ease-in-out hover:bg-green-500/80 focus:ring-2 focus:ring-green-400 focus:outline-none"
-                value={language}
-                onChange={(e) => {
-                  setLanguage(e.target.value);
-                  setLanguageLocked(true); // Lock language when user manually selects
-                  setDetectedLanguage(e.target.value);
-                }}
-              >
-                {Object.keys(TRANSLATIONS).map(lang => (
-                    <option key={lang} value={lang}>{TRANSLATIONS[lang].language}</option>
-                ))}
-              </select>
-              {languageLocked && (
-                <button
-                  onClick={() => setLanguageLocked(false)}
-                  className="p-1 rounded-full bg-green-500/50 hover:bg-green-500 text-white text-xs"
-                  title="Unlock language (auto-detect)"
-                >
-                  🔒
-                </button>
-              )}
-            </div>
+        {/* Header Component */}
+        <div className="flex-shrink-0">
+          <Header
+            title={T.title}
+            isDarkMode={isDarkMode}
+            onThemeToggle={() => setIsDarkMode(!isDarkMode)}
+            language={language}
+          />
+          {/* Language Selector below header */}
+          <div className={`px-4 py-2 ${isDarkMode ? 'bg-gray-900/50' : 'bg-white/50'} border-b ${isDarkMode ? 'border-gray-700/50' : 'border-gray-200/50'} backdrop-blur-sm`}>
+            <LanguageSelector
+              language={language}
+              onLanguageChange={(lang) => {
+                setLanguage(lang);
+                setLanguageLocked(true);
+                setDetectedLanguage(lang);
+              }}
+              translations={TRANSLATIONS}
+              languageLocked={languageLocked}
+              onToggleLock={() => setLanguageLocked(!languageLocked)}
+              isDarkMode={isDarkMode}
+            />
           </div>
         </div>
 
         {/* --- Weather Dashboard (Glassmorphism) --- */}
         <div 
-          className={`p-2 sm:p-4 shadow-inner border-b border-green-700/50 transition-all duration-500 ${theme.dashBg} ${theme.dashText} flex-shrink-0`}
+          className={`p-4 sm:p-6 shadow-lg border-b transition-all duration-500 flex-shrink-0 relative overflow-hidden`}
           style={{
-            backdropFilter: 'blur(8px) saturate(150%)',
-            WebkitBackdropFilter: 'blur(8px) saturate(150%)',
+            backdropFilter: 'blur(10px) saturate(150%)',
+            WebkitBackdropFilter: 'blur(10px) saturate(150%)',
+            backgroundColor: isDarkMode ? 'rgba(31, 41, 55, 0.6)' : 'rgba(243, 244, 246, 0.8)',
+            borderColor: isDarkMode ? 'rgba(34, 197, 94, 0.2)' : 'rgba(34, 197, 94, 0.15)',
           }}
         >
-            <div className="flex justify-between items-center text-xs sm:text-sm font-medium mb-2 sm:mb-3 border-b border-green-700/50 pb-1.5 sm:pb-2">
-                <div className="flex items-center space-x-1 text-green-200 min-w-0 flex-1">
-                    <Compass className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0" />
-                    <span className="truncate text-xs sm:text-sm">{weather.location}</span>
+            <div className="flex justify-between items-center text-sm sm:text-base font-semibold mb-4 border-b pb-3" style={{ borderColor: isDarkMode ? 'rgba(34, 197, 94, 0.2)' : 'rgba(34, 197, 94, 0.15)' }}>
+                <div className={`flex items-center space-x-2 min-w-0 flex-1 ${isDarkMode ? 'text-green-300' : 'text-green-700'}`}>
+                    <Compass className="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" />
+                    <span className="truncate text-sm sm:text-base font-bold">{weather.location}</span>
                 </div>
-                <div className="text-green-200 font-mono text-xs sm:text-sm flex-shrink-0 ml-2">{time}</div>
+                <div className={`font-mono text-sm sm:text-base font-bold flex-shrink-0 ml-2 ${isDarkMode ? 'text-green-300' : 'text-green-600'}`}>{time}</div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 text-white text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 text-center">
                 {weatherCards.map((card, index) => (
-                    <div key={index} className={`flex flex-col items-center justify-center p-1.5 sm:p-2 rounded-lg sm:rounded-xl transition duration-300 transform hover:scale-[1.02] shadow-md ${theme.dashCardBg} hover:bg-green-600/70`}>
-                        {card.icon}
-                        <div className="text-sm sm:text-lg font-bold mt-0.5 sm:mt-1 leading-tight">{card.label}</div>
-                        <div className="text-[10px] sm:text-xs text-green-300 opacity-80">{card.value}</div>
-                    </div>
+                    <SoilButton
+                      key={index}
+                      className={`flex flex-col items-center justify-center p-4 sm:p-5 rounded-2xl transition-all duration-300 ${isDarkMode ? 'bg-gradient-to-br from-slate-800/80 to-emerald-900/60 hover:from-slate-700/90 hover:to-emerald-800/70 text-white border border-emerald-500/30' : 'bg-gradient-to-br from-white/90 to-emerald-50/80 hover:from-emerald-50 hover:to-emerald-100 text-gray-800 border border-emerald-200/60'} shadow-lg backdrop-blur-sm`}
+                    >
+                        <div className="mb-2">{card.icon}</div>
+                        {card.data?.percentage ? (
+                          <CircularProgress 
+                            value={card.data.percentage} 
+                            label={card.value}
+                            color={card.data.type === 'humidity' ? 'cyan' : 'emerald'}
+                            isDarkMode={isDarkMode}
+                          />
+                        ) : (
+                          <>
+                            <div className={`text-base sm:text-xl font-bold mt-1 leading-tight ${isDarkMode ? 'text-white' : 'text-gray-800'}`}>{card.label}</div>
+                            <div className={`text-xs sm:text-sm mt-1 ${isDarkMode ? 'text-emerald-200' : 'text-emerald-600'} font-medium`}>{card.value}</div>
+                          </>
+                        )}
+                    </SoilButton>
                 ))}
             </div>
         </div>
 
-        {/* --- Chat History Area --- */}
-        <div className="relative flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 bg-gradient-to-b from-transparent via-transparent to-gray-900/10 custom-scrollbar min-h-0">
-          {messages.length === 0 && (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center text-gray-400">
-                <Leaf className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                <p className="text-sm">Start chatting with your Digital Krishi Officer</p>
-              </div>
-            </div>
-          )}
-          {messages.map((msg) => (
-            <ChatBubble key={msg.id} msg={msg} />
-          ))}
-          {(isLoading || isDiagnosing) && <TypingIndicator isDiagnosing={isDiagnosing} />}
-          <div ref={messagesEndRef} />
+        {/* Chat Container Component */}
+        <div ref={chatContainerRef} className="relative flex-1">
+          <ChatContainer
+            messages={messages}
+            isLoading={isLoading}
+            isDiagnosing={isDiagnosing}
+            isDarkMode={isDarkMode}
+            onReadAloud={handleReadAloud}
+            T={T}
+            messagesEndRef={messagesEndRef}
+          />
         </div>
         
         {/* Scrollbar and Animation Styles */}
@@ -1097,6 +1176,20 @@ CONTEXT:
           }
           .animate-spin-slow {
             animation: spin-slow 15s linear infinite;
+          }
+          @keyframes bounce-dot {
+            0%, 100% { transform: translateY(0); opacity: 0.7; }
+            50% { transform: translateY(-6px); opacity: 1; }
+          }
+          .animate-bounce-dot {
+            animation: bounce-dot 1.4s ease-in-out infinite;
+          }
+          @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+          }
+          .animate-shimmer {
+            animation: shimmer 3s ease-in-out infinite;
           }
           .custom-scrollbar::-webkit-scrollbar {
             width: 6px;
@@ -1175,11 +1268,19 @@ CONTEXT:
           </div>
         )}
 
-        {/* --- Input Bar --- */}
-        <div className="relative p-2 sm:p-4 bg-gray-800/80 border-t border-gray-700/50 flex items-center gap-1.5 sm:gap-3 flex-shrink-0 safe-area-bottom">
+        {/* --- Input Bar (Seed-to-Grow) --- */}
+        <div 
+          className={`relative p-4 sm:p-5 border-t flex items-center gap-3 sm:gap-4 flex-shrink-0 safe-area-bottom`}
+          style={{
+            backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.95)' : 'rgba(254, 243, 199, 0.95)',
+            borderColor: isDarkMode ? 'rgba(16, 185, 129, 0.3)' : 'rgba(146, 64, 14, 0.2)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+          }}
+        >
           {isRecording && (
-              <div className="absolute left-0 right-0 -top-8 sm:-top-10 text-center text-xs sm:text-sm font-bold text-red-400 animate-pulse bg-gray-900/90 rounded-t-lg py-1 px-2 z-10">
-                  {T.recording}
+              <div className={`absolute left-0 right-0 -top-12 sm:-top-14 text-center text-xs sm:text-sm font-semibold animate-pulse ${isDarkMode ? 'text-emerald-300 bg-slate-950/95' : 'text-emerald-700 bg-amber-50/95'} rounded-xl py-2.5 px-4 z-10 shadow-xl border ${isDarkMode ? 'border-emerald-500/40' : 'border-emerald-600/40'} backdrop-blur-sm`}>
+                  🎤 {T.recording}
               </div>
           )}
           
@@ -1191,56 +1292,33 @@ CONTEXT:
             className="hidden"
             onChange={handleImageSelect}
           />
-
-          {/* Camera Button */}
-          <button
-            title="Take Photo with Camera"
-            onClick={startCamera}
-            className="p-2 sm:p-4 rounded-full shadow-lg transition duration-150 transform active:scale-95 focus:outline-none focus:ring-2 sm:focus:ring-4 focus:ring-green-500/50 flex-shrink-0 bg-gray-700 text-blue-400 hover:bg-gray-600"
-            disabled={isLoading || isRecording || isDiagnosing || showCamera}
-          >
-            <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          {/* Image Upload Button */}
-          <button
-            title="Upload Crop Image from Gallery"
-            onClick={() => imageInputRef.current?.click()}
-            className={`p-2 sm:p-4 rounded-full shadow-lg transition duration-150 transform active:scale-95 focus:outline-none focus:ring-2 sm:focus:ring-4 focus:ring-green-500/50 flex-shrink-0 ${base64Image ? 'bg-green-500 text-white' : 'bg-gray-700 text-green-500 hover:bg-gray-600'}`}
-            disabled={isLoading || isRecording || isDiagnosing || showCamera}
-          >
-            <Image className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
           
-          <input
-            type="text"
-            className={`flex-1 min-w-0 p-2 sm:p-4 text-sm sm:text-base ${theme.inputBg} ${theme.inputText} ${theme.placeholder} rounded-full focus:outline-none focus:ring-2 sm:focus:ring-4 focus:ring-green-500/50 transition duration-300 shadow-inner`}
-            placeholder={base64Image ? T.diagnosisTitle : T.placeholder}
+          {/* Seed-to-Grow Input Component */}
+          <SeedToGrowInput
             value={base64Image ? T.diagnosisTitle : input}
-            onChange={(e) => { 
-              // Only allow text input if no image is pending
-              if (!base64Image) setInput(e.target.value); 
+            onChange={(e) => {
+              if (!base64Image) {
+                requestAnimationFrame(() => {
+                  setInput(e.target.value);
+                });
+              }
             }}
-            onKeyDown={handleKeyPress}
-            disabled={isLoading || isRecording || isDiagnosing || !!base64Image}
+            onSend={() => {
+              if (base64Image) {
+                handleImageDiagnosis();
+              } else {
+                handleSend();
+              }
+            }}
+            onVoiceClick={handleMicClick}
+            onImageClick={() => imageInputRef.current?.click()}
+            onCameraClick={startCamera}
+            isRecording={isRecording}
+            isLoading={isLoading || isDiagnosing}
+            placeholder={base64Image ? T.diagnosisTitle : T.placeholder}
+            base64Image={base64Image}
+            isDarkMode={isDarkMode}
           />
-
-          <button
-            onClick={base64Image ? handleImageDiagnosis : handleSend}
-            className="p-2 sm:p-4 bg-green-600 text-white rounded-full shadow-lg hover:bg-green-500 transition duration-150 ease-in-out transform active:scale-95 focus:outline-none focus:ring-2 sm:focus:ring-4 focus:ring-green-400 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
-            disabled={(input.trim() === '' && !base64Image) || isLoading || isRecording || isDiagnosing}
-          >
-            {(isLoading || isDiagnosing) ? <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" /> : <Send className="w-4 h-4 sm:w-5 sm:h-5" />}
-          </button>
-          
-          <button
-            title={T.micButton}
-            onClick={handleMicClick}
-            className={`p-2 sm:p-4 rounded-full shadow-lg transition duration-150 transform active:scale-95 focus:outline-none focus:ring-2 sm:focus:ring-4 focus:ring-gray-500/50 flex-shrink-0 ${isRecording ? 'bg-red-500 text-white mic-active' : theme.micBg}`}
-            disabled={isLoading || isDiagnosing}
-          >
-            <Mic className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
 
         </div>
         
@@ -1248,9 +1326,9 @@ CONTEXT:
         <div className={`text-center text-[10px] sm:text-xs p-1.5 sm:p-2 border-t border-gray-700/50 ${theme.footerBg} ${theme.footerText} flex-shrink-0`}>
             {T.footer(userId || 'Authenticating...', appId)}
         </div>
-      </div>
-    </div>
-  );
+      </motion.div>
+    </div>
+  );
 };
 
 export default App;

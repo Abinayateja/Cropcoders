@@ -1,6 +1,22 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Custom Color Palette Variables */
+:root {
+  --krishi-emerald-deep: #065f46;
+  --krishi-emerald-medium: #10b981;
+  --krishi-emerald-light: #6ee7b7;
+  --krishi-earth-brown: #92400e;
+  --krishi-earth-beige: #fef3c7;
+  --krishi-cyan-scientific: #06b6d4;
+  --krishi-cyan-light: #a5f3fc;
+  --krishi-slate-dark: #0f172a;
+  --krishi-slate-medium: #1e293b;
+  --krishi-slate-light: #334155;
+}
 
 /* Mobile-specific optimizations */
 @layer base {
@@ -12,6 +28,7 @@
     /* Prevent text size adjustment on orientation change */
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    font-family: 'Inter', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   
   body {
@@ -21,12 +38,23 @@
     overscroll-behavior: contain;
     /* Better scrolling on iOS */
     -webkit-overflow-scrolling: touch;
+    font-family: 'Inter', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   
   /* Improve text rendering on mobile */
   * {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  
+  /* Prevent text blinking and glitching */
+  input, textarea {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    transform: translateZ(0);
+    -webkit-transform: translateZ(0);
+    will-change: contents;
   }
   
   /* Prevent text selection on UI elements on mobile */
